@@ -1,0 +1,156 @@
+###############################################################################
+# cd.yml — Continuous Deployment
+#
+# Triggered only on pushes to main (i.e. merged pull requests).
+#
+# Pipeline stages:
+#   1. deploy-staging    — automatic; runs helm upgrade immediately after merge
+#   2. deploy-production — gated; pauses for manual approval via the
+#                          "production" GitHub Actions environment before running
+#
+# Manual approval setup (one-time, per repo):
+#   GitHub → Settings → Environments → production → Required reviewers
+#   Add the GitHub usernames who are allowed to approve production deploys.
+#   The deploy-production job will show a "Review pending" banner and wait
+#   up to 30 days before timing out.
+#
+# Required GitHub Actions secrets (Settings → Secrets → Actions):
+#   AWS_ACCESS_KEY_ID      — IAM user with ECR pull + EKS access
+#   AWS_SECRET_ACCESS_KEY  — Corresponding secret key
+#   AWS_REGION             — Region where EKS and ECR live (e.g. us-east-1)
+#   ECR_REPOSITORY         — ECR repository name (e.g. todo-api)
+#   EKS_CLUSTER_NAME       — EKS cluster name from Terraform output:
+#                              terraform -chdir=infra output eks_cluster_name
+###############################################################################
+
+name: CD
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Job 1 — Deploy to Staging
+  # Runs automatically on every merge to main. Uses the same image SHA that
+  # the CI workflow built and pushed, so what was tested is exactly what runs.
+  # ───────────────────────────────────────────────────────────────────────────
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    environment: staging
+
+    env:
+      ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --region "${{ secrets.AWS_REGION }}" \
+            --name   "${{ secrets.EKS_CLUSTER_NAME }}"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: "v3.15.4"
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Deploy to staging with Helm
+        run: |
+          helm upgrade --install todo-api-staging ./k8s/chart \
+            --values    ./k8s/chart/values.staging.yaml \
+            --set image.repository="${{ steps.login-ecr.outputs.registry }}/$ECR_REPOSITORY" \
+            --set image.tag="${{ github.sha }}" \
+            --namespace staging \
+            --create-namespace \
+            --wait \
+            --timeout 5m \
+            --atomic
+
+      - name: Verify staging rollout
+        run: |
+          kubectl rollout status deployment \
+            --selector app.kubernetes.io/instance=todo-api-staging \
+            --namespace staging \
+            --timeout 2m
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Job 2 — Deploy to Production
+  # Depends on staging succeeding, then pauses at the "production" environment
+  # gate until a designated reviewer clicks Approve in the GitHub Actions UI.
+  # The exact same image SHA promoted through staging is deployed here —
+  # no rebuild, no ambiguity about what is going to production.
+  # ───────────────────────────────────────────────────────────────────────────
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: deploy-staging
+
+    # Referencing a GitHub Actions environment named "production" is what
+    # triggers the manual approval gate. Configure required reviewers at:
+    #   GitHub → Settings → Environments → production → Required reviewers
+    environment: production
+
+    env:
+      ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --region "${{ secrets.AWS_REGION }}" \
+            --name   "${{ secrets.EKS_CLUSTER_NAME }}"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: "v3.15.4"
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Deploy to production with Helm
+        run: |
+          helm upgrade --install todo-api-production ./k8s/chart \
+            --values    ./k8s/chart/values.production.yaml \
+            --set image.repository="${{ steps.login-ecr.outputs.registry }}/$ECR_REPOSITORY" \
+            --set image.tag="${{ github.sha }}" \
+            --namespace production \
+            --create-namespace \
+            --wait \
+            --timeout 10m \
+            --atomic
+
+      - name: Verify production rollout
+        run: |
+          kubectl rollout status deployment \
+            --selector app.kubernetes.io/instance=todo-api-production \
+            --namespace production \
+            --timeout 5m

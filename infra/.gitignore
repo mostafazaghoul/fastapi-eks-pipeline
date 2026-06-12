@@ -1,0 +1,17 @@
+# Local variable overrides — may contain account-specific identifiers.
+terraform.tfvars
+
+# Backend configuration — contains bucket name and region.
+backend.hcl
+
+# Terraform working directory and generated files.
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.backup
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json

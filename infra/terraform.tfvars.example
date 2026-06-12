@@ -1,0 +1,49 @@
+# terraform.tfvars.example
+# ─────────────────────────────────────────────────────────────────────────────
+# Copy this file to terraform.tfvars and fill in your values.
+#
+#   cp terraform.tfvars.example terraform.tfvars
+#
+# IMPORTANT: terraform.tfvars is listed in .gitignore and must NEVER be
+# committed to source control — it may contain account-specific identifiers.
+#
+# You also need a backend.hcl file for the S3 backend (see below).
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── AWS ──────────────────────────────────────────────────────────────────────
+aws_region = "us-east-1"
+
+# ── Project ───────────────────────────────────────────────────────────────────
+# This string is prepended to every resource name (e.g. "eks-pipeline-staging").
+project_name = "eks-pipeline"
+
+# ── Networking ────────────────────────────────────────────────────────────────
+vpc_cidr           = "10.0.0.0/16"
+availability_zones = ["us-east-1a", "us-east-1b"]
+
+# ── EKS ───────────────────────────────────────────────────────────────────────
+kubernetes_version = "1.30"
+
+# ── ECR ───────────────────────────────────────────────────────────────────────
+ecr_repository_name = "todo-api"
+
+# ── Remote State ──────────────────────────────────────────────────────────────
+# S3 bucket names are globally unique across ALL AWS accounts.
+# Choose something unlikely to collide, e.g. "<your-name>-eks-pipeline-tfstate"
+state_bucket_name     = "<your-unique-bucket-name>"
+state_lock_table_name = "terraform-state-lock"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# backend.hcl — S3 Backend Configuration (create this file separately)
+# ─────────────────────────────────────────────────────────────────────────────
+# Create a file named backend.hcl in the /infra directory (it is gitignored):
+#
+#   bucket         = "<your-unique-bucket-name>"   # same as state_bucket_name above
+#   region         = "us-east-1"
+#   dynamodb_table = "terraform-state-lock"
+#
+# Then initialise Terraform with:
+#
+#   terraform init -backend-config=backend.hcl
+# ─────────────────────────────────────────────────────────────────────────────

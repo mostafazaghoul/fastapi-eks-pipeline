@@ -1,0 +1,95 @@
+# values.yaml — Default chart values.
+#
+# Environment-specific overrides live in values.staging.yaml and
+# values.production.yaml. At deploy time Helm merges them:
+#
+#   helm upgrade --install todo-api ./chart \
+#     -f chart/values.staging.yaml \
+#     --set image.tag=abc1234
+
+# Number of pod replicas. Ignored when autoscaling.enabled is true — the
+# HPA controls replica count in that case.
+replicaCount: 1
+
+image:
+  # Set to the ECR repository URL in environment-specific values files.
+  repository: ""
+  # Overridden at deploy time by the CI/CD pipeline with the exact image tag.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # Attach annotations here to use IRSA (IAM Roles for Service Accounts)
+  # if the application needs to call AWS APIs directly.
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+
+# Pod-level security context — affects all containers in the pod.
+# Mirrors the non-root user created in the Dockerfile (uid/gid 1001).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+
+# Container-level security context — enforces least-privilege at the process level.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 80         # Port exposed on the Service (cluster-internal).
+
+# Resource requests and limits.
+# Requests determine scheduling; limits cap the maximum consumption.
+# Values below are conservative defaults suitable for a low-traffic app.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+# Horizontal Pod Autoscaler configuration.
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+  # Uncomment to also scale on memory pressure:
+  # targetMemoryUtilizationPercentage: 80
+
+# Liveness probe — Kubernetes restarts the container if this fails.
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8000
+  initialDelaySeconds: 10   # Time to wait before the first check.
+  periodSeconds: 15         # How often to check.
+  failureThreshold: 3       # Consecutive failures before restart.
+  timeoutSeconds: 3
+
+# Readiness probe — pod is removed from Service endpoints until this passes.
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 8000
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  failureThreshold: 3
+  timeoutSeconds: 3
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

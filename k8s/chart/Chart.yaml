@@ -1,0 +1,19 @@
+apiVersion: v2
+name: todo-api
+description: FastAPI to-do list application deployed on Amazon EKS
+type: application
+
+# Chart version — bump this on every change to the chart itself.
+version: 0.1.0
+
+# Application version — mirrors the Docker image tag used by default.
+appVersion: "1.0.0"
+
+keywords:
+  - fastapi
+  - python
+  - rest-api
+  - eks
+
+maintainers:
+  - name: platform-team

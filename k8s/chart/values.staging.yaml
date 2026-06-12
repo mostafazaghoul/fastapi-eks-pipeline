@@ -1,0 +1,33 @@
+# values.staging.yaml — Staging environment overrides.
+#
+# Deploy command (run from repo root):
+#   helm upgrade --install todo-api-staging ./k8s/chart \
+#     -f ./k8s/chart/values.staging.yaml \
+#     --set image.tag=<GIT_SHA> \
+#     --namespace staging --create-namespace
+
+image:
+  # Replace with your actual ECR repository URL from Terraform output:
+  #   terraform -chdir=infra output ecr_repository_url
+  repository: "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/todo-api"
+  # Pinned to a specific image tag by the CD workflow at deploy time.
+  tag: "latest"
+
+# Single replica is sufficient in staging — the HPA can still scale up
+# to 3 if needed during load tests.
+replicaCount: 1
+
+# Conservative resource allocation keeps staging AWS costs low.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 70

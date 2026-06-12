@@ -1,0 +1,68 @@
+# values.production.yaml — Production environment overrides.
+#
+# Deploy command (run from repo root):
+#   helm upgrade --install todo-api-production ./k8s/chart \
+#     -f ./k8s/chart/values.production.yaml \
+#     --set image.tag=<GIT_SHA> \
+#     --namespace production --create-namespace
+
+image:
+  # Replace with your actual ECR repository URL from Terraform output:
+  #   terraform -chdir=infra output ecr_repository_url
+  repository: "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/todo-api"
+  # The CD workflow always pins this to the exact image tag built by CI —
+  # "latest" is never used in production.
+  tag: ""
+
+# Two replicas at minimum so rolling updates do not cause downtime.
+replicaCount: 2
+
+# Larger resource envelope for production traffic.
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  # Lower threshold than staging so scaling triggers before users feel the
+  # pressure; production SLAs warrant a more aggressive scale-out policy.
+  targetCPUUtilizationPercentage: 60
+
+# Tighten probe timing in production — surface problems faster.
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8000
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  failureThreshold: 3
+  timeoutSeconds: 3
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 8000
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  failureThreshold: 3
+  timeoutSeconds: 3
+
+# Spread pods across nodes to avoid a single-node failure taking down the service.
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - todo-api
+          topologyKey: kubernetes.io/hostname

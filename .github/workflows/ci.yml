@@ -1,0 +1,136 @@
+###############################################################################
+# ci.yml — Continuous Integration
+#
+# Triggered on every push to every branch.
+#
+# Pipeline stages (in dependency order):
+#   1. test            — pip-cached install + pytest
+#   2. build-scan-push — Docker build → Trivy vulnerability scan → ECR push
+#
+# Required GitHub Actions secrets:
+#   AWS_ACCESS_KEY_ID      — IAM user with ECR push permissions
+#   AWS_SECRET_ACCESS_KEY  — Corresponding secret key
+#   AWS_REGION             — Region where ECR lives (e.g. us-east-1)
+#   ECR_REPOSITORY         — ECR repository name (e.g. todo-api)
+#                            Get it from: terraform -chdir=infra output ecr_repository_url
+###############################################################################
+
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+
+# Cancel any in-progress run for the same branch when a new push arrives,
+# saving CI minutes on rapid successive commits.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Job 1 — Unit Tests
+  # Runs pytest against the FastAPI app. The pip cache is keyed on the
+  # requirements.txt hash so it is invalidated only when dependencies change.
+  # ───────────────────────────────────────────────────────────────────────────
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          # Cache is invalidated when requirements.txt changes; a fallback
+          # key allows partial cache hits across dependency bumps.
+          key: ${{ runner.os }}-pip-${{ hashFiles('app/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pytest
+        run: pytest tests/ -v --tb=short
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Job 2 — Build, Scan, and Push
+  # Depends on the test job so a failing test suite aborts before a Docker
+  # build is even started.
+  #
+  # Order within this job is intentional:
+  #   build  → the image must exist locally before Trivy can inspect it
+  #   scan   → Trivy exits non-zero on HIGH/CRITICAL findings, preventing push
+  #   push   → only reached if both build and scan succeed
+  # ───────────────────────────────────────────────────────────────────────────
+  build-scan-push:
+    name: Build, Scan, and Push
+    runs-on: ubuntu-latest
+    needs: test
+
+    env:
+      ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build Docker image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          # Use the full SHA so every commit produces a unique, traceable tag.
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build \
+            --tag "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
+            --tag "$REGISTRY/$ECR_REPOSITORY:latest" \
+            ./app
+
+      - name: Scan image for vulnerabilities with Trivy
+        uses: aquasecurity/trivy-action@0.20.0
+        with:
+          # Scan the locally built image — no registry round-trip needed.
+          image-ref: "${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}"
+          format: table
+          # exit-code 1 causes this step — and therefore the whole job — to
+          # fail, preventing the push step from running.
+          exit-code: "1"
+          # Only fail on findings that have an available fix; unfixed CVEs in
+          # base OS packages cannot be resolved by the application team.
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
+
+      - name: Push Docker image to ECR
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker push "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          docker push "$REGISTRY/$ECR_REPOSITORY:latest"

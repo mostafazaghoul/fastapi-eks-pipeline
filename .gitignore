@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.env
+.venv
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfstate.lock.hcl
+.terraform.lock.hcl
+*.tfvars
+!*.tfvars.example
+
+# Kubernetes / Helm
+*.kubeconfig
+
+# Docker
+.docker/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# GitHub Actions
+.act/
+
+# Secrets / credentials
+*.pem
+*.key
+*.cert
+*.p12
+credentials.json

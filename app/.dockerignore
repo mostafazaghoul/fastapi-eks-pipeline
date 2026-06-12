@@ -1,0 +1,23 @@
+# Test files — never include in the production image.
+tests/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+# Editor and OS artifacts
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# CI / coverage reports
+.coverage
+htmlcov/

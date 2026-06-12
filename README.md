@@ -183,22 +183,25 @@ aws eks update-kubeconfig \
 
 Go to **GitHub → Repository → Settings → Secrets and variables → Actions**.
 
-Add the following **repository-level** secrets:
+Add the following **repository-level secrets** (sensitive credentials only):
 
 | Secret | Value |
 |--------|-------|
 | `AWS_ACCESS_KEY_ID` | IAM access key ID |
 | `AWS_SECRET_ACCESS_KEY` | IAM secret access key |
+
+Add the following **repository-level variable** (non-sensitive, shared across environments):
+
+| Variable | Value |
+|----------|-------|
 | `ECR_REPOSITORY` | ECR repo name, e.g. `todo-api` |
 
-Then set **environment-level** secrets so staging and production each point to their own cluster. Go to **Settings → Environments**, create `staging` and `production`, and add to each:
+Then go to **Settings → Environments**, create `staging` and `production`, and add these **environment-level variables** to each. Environment variables override repository-level ones, so `${{ vars.EKS_CLUSTER_NAME }}` resolves to a different cluster name depending on which job is running.
 
-| Secret | Staging value | Production value |
-|--------|--------------|-----------------|
+| Variable | Staging value | Production value |
+|----------|--------------|-----------------|
 | `AWS_REGION` | `us-east-1` | `us-east-1` |
 | `EKS_CLUSTER_NAME` | `eks-pipeline-staging` | `eks-pipeline-production` |
-
-Environment-level secrets override repository-level secrets for the duration of that job, so the same `${{ secrets.EKS_CLUSTER_NAME }}` expression resolves to the correct cluster in each environment.
 
 ### 8. Configure the production approval gate
 

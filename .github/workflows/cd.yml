@@ -14,13 +14,19 @@
 #   The deploy-production job will show a "Review pending" banner and wait
 #   up to 30 days before timing out.
 #
-# Required GitHub Actions secrets (Settings → Secrets → Actions):
+# Required GitHub Actions secrets (Settings → Secrets and variables → Actions → Secrets):
 #   AWS_ACCESS_KEY_ID      — IAM user with ECR pull + EKS access
 #   AWS_SECRET_ACCESS_KEY  — Corresponding secret key
-#   AWS_REGION             — Region where EKS and ECR live (e.g. us-east-1)
+#
+# Required GitHub Actions variables (Settings → Secrets and variables → Actions → Variables):
 #   ECR_REPOSITORY         — ECR repository name (e.g. todo-api)
+#
+# Required per-environment variables (Settings → Environments → <name> → Variables):
+#   AWS_REGION             — Region where EKS and ECR live (e.g. us-east-1)
 #   EKS_CLUSTER_NAME       — EKS cluster name from Terraform output:
 #                              terraform -chdir=infra output eks_cluster_name
+#   Set these in BOTH the "staging" and "production" environments so each
+#   job resolves to its own cluster.
 ###############################################################################
 
 name: CD
@@ -43,7 +49,7 @@ jobs:
     environment: staging
 
     env:
-      ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
 
     steps:
       - name: Checkout repository
@@ -54,13 +60,13 @@ jobs:
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Update kubeconfig for EKS
         run: |
           aws eks update-kubeconfig \
-            --region "${{ secrets.AWS_REGION }}" \
-            --name   "${{ secrets.EKS_CLUSTER_NAME }}"
+            --region "${{ vars.AWS_REGION }}" \
+            --name   "${{ vars.EKS_CLUSTER_NAME }}"
 
       - name: Set up Helm
         uses: azure/setup-helm@v4
@@ -108,7 +114,7 @@ jobs:
     environment: production
 
     env:
-      ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
 
     steps:
       - name: Checkout repository
@@ -119,13 +125,13 @@ jobs:
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Update kubeconfig for EKS
         run: |
           aws eks update-kubeconfig \
-            --region "${{ secrets.AWS_REGION }}" \
-            --name   "${{ secrets.EKS_CLUSTER_NAME }}"
+            --region "${{ vars.AWS_REGION }}" \
+            --name   "${{ vars.EKS_CLUSTER_NAME }}"
 
       - name: Set up Helm
         uses: azure/setup-helm@v4

@@ -9,41 +9,23 @@ A production-grade CI/CD pipeline that builds, tests, scans, and deploys a conta
 ```mermaid
 flowchart TD
     dev([Developer])
+    repo[GitHub Repository]
+    ci[CI - pytest + Trivy scan]
+    ecr[(Amazon ECR)]
+    cd[CD - merge to main]
+    stg[EKS Staging]
+    gate{Manual Approval}
+    prd[EKS Production]
 
-    subgraph GitHub
-        repo[Repository]
-        ci[CI Workflow\nany branch push]
-        cd[CD Workflow\nmain merge only]
-    end
-
-    subgraph AWS
-        ecr[(Amazon ECR)]
-
-        subgraph eks-staging [EKS — Staging Cluster]
-            stg[todo-api\nnamespace: staging]
-        end
-
-        subgraph eks-prod [EKS — Production Cluster]
-            prd[todo-api\nnamespace: production]
-        end
-    end
-
-    approval{Manual Approval\nGitHub Environment Gate}
-
-    dev       -->|git push|           repo
-    repo      -->|triggers|           ci
-    ci        -->|pytest|             ci
-    ci        -->|docker build|       ci
-    ci        -->|trivy scan|         ci
-    ci        -->|push image SHA|     ecr
-
-    repo      -->|merge to main|      cd
-    cd        -->|helm upgrade|       stg
-    stg       -->|success|            approval
-    approval  -->|approved|           prd
-
-    ecr       -.->|image pull|        stg
-    ecr       -.->|image pull|        prd
+    dev -->|git push| repo
+    repo -->|any branch| ci
+    repo -->|merge to main| cd
+    ci -->|push image SHA| ecr
+    cd -->|helm upgrade| stg
+    ecr -.->|image pull| stg
+    stg -->|staging healthy| gate
+    gate -->|reviewer approves| prd
+    ecr -.->|image pull| prd
 ```
 
 ---
